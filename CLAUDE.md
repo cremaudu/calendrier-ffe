@@ -38,7 +38,7 @@ Projet séparé de [pv-ffe](https://github.com/cremaudu/pv-ffe) (feuilles de mat
 
 ## Tournois ajoutés à la main
 
-Depuis `/admin`, par leur référence FFE (`ajouter()`) : fiche lue tout de suite (`enteteFiche()` donne nom, lieu « 35 - REDON » et cadence d'après le classement Elo de la fiche), gardés dans la clé `ajouts` et publiés (`ajout: true`) quelle que soit leur ligue, tant qu'ils sont à venir ou en cours. Déjà commencé : `cl:<ref>` est ajouté à la file de `cron:soir`, que le prochain passage traite. Leurs fiches sont relues par le cycle de nuit comme les autres.
+Depuis `/admin`, par leur référence FFE (`ajouter()`) : fiche lue tout de suite (`enteteFiche()` donne nom, lieu « 35 - REDON » et cadence d'après le temps pour 60 coups : blitz jusqu'à 10 min, rapide sous 60 min ; le champ « Elo Rapide » de la fiche, incohérent d'un tournoi à l'autre, ne sert que si la cadence est illisible), gardés dans la clé `ajouts` et publiés (`ajout: true`) quelle que soit leur ligue, tant qu'ils sont à venir ou en cours. Déjà commencé : `cl:<ref>` est ajouté à la file de `cron:soir`, que le prochain passage traite. Leurs fiches sont relues par le cycle de nuit comme les autres.
 
 ## Tâche planifiée
 

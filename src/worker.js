@@ -94,13 +94,14 @@ export function parseFiche(html) {
 }
 
 // En-tête d'une fiche, pour un tournoi ajouté à la main (absent des listes lues) : nom, lieu (« 35 - REDON »)
-// et cadence, d'après le classement Elo du tournoi (Elo rapide : rapide, ou blitz jusqu'à 10 min par joueur).
+// et cadence, d'après le temps par joueur pour 60 coups (règle FIDE : blitz jusqu'à 10 min, rapide sous 60 min, sinon lente).
+// Le classement Elo déclaré par l'organisateur (« Elo Rapide ») n'est pas fiable : il ne sert que si la cadence est illisible.
 export function enteteFiche(html, f) {
   const span = (id) => decode(html.match(new RegExp(`<span id="ctl00_ContentPlaceHolderMain_Label${id}"[^>]*>([\\s\\S]*?)</span>`))?.[1] ?? '');
   const [, dep = '', ville = ''] = span('Lieu').match(/^(\w{2,3})\s*-\s*(.*)$/) ?? [];
   const m = f.cadence.match(/^(?:(\d+)h)?\s*(?:(\d+)')?\s*(?:\+\s*\[(\d+)'')?/) ?? [];
   const minutes = 60 * +(m[1] ?? 0) + +(m[2] ?? 0) + +(m[3] ?? 0); // 60 coups : n secondes par coup = n minutes
-  const cad = span('EloBlitz') ? 'Blitz' : span('EloRapide') ? (minutes && minutes <= 10 ? 'Blitz' : 'Rapide') : '';
+  const cad = minutes ? (minutes <= 10 ? 'Blitz' : minutes < 60 ? 'Rapide' : '') : span('EloBlitz') ? 'Blitz' : span('EloRapide') ? 'Rapide' : '';
   return { nom: span('Nom'), ville, dep, ...(cad ? { cad } : {}) };
 }
 
