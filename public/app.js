@@ -1,4 +1,4 @@
-/* Calendrier FFE — tournois à cadence lente des ligues de config.js.
+/* Calendrier FFE — tournois des ligues et cadences de config.js.
    Données : relais /api/tournois (préparé chaque nuit), copie dans localStorage pour un affichage immédiat. */
 const CFG = window.CONFIG;
 const $ = (id) => document.getElementById(id);
@@ -19,6 +19,7 @@ const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 let cal = lire('calendrier'); // dernière réponse du relais : { t, ligues, tournois }
 let ligue = lire('ligue', '');
 let jeunes = lire('jeunes', CFG.jeunes ?? false); // tournois jeunes affichés
+let rapides = lire('rapides', CFG.rapides ?? true); // tournois rapides et blitz affichés
 let etat = '';
 const ouverts = new Set();
 const plisOuverts = new Set(); // rondes et fiches dépliées (« ref:ronde », « ref:fiche »), pour qu'un nouveau rendu ne les referme pas
@@ -36,6 +37,9 @@ const cadence = (s) => String(s ?? '').replace(/\[(\d+)''\]/g, '$1 s par coup');
 // Tournoi jeunes : catégorie d'âge dans le nom (« Championnat Morbihan mixte 2026 U12 ») ou mot « jeunes »
 // (« Manche Jeunes 2026 U10 », « Open FIDE de Sucé-sur-Erdre - Open Jeunes »). « Open U1600 » ou « -1700 » ne comptent pas.
 const JEUNES = /\bU ?\d{1,2}\b|\bjeunes\b/i;
+// Cadence de la liste FFE où le tournoi est annoncé (absente : cadence lente)
+const CADENCES = { Lent: 'lente', UneHeure: '61 min', Rapide: 'rapide', Blitz: 'blitz' };
+const RAPIDE = (t) => t.cad === 'Rapide' || t.cad === 'Blitz';
 // Texte FFE échappé, avec adresses web et e-mails cliquables (le découpage capture les liens aux indices impairs)
 const lier = (s) => String(s ?? '').split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:)]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/)
   .map((p, i) => (i % 2 === 0 ? esc(p) : p.startsWith('http')
@@ -154,7 +158,8 @@ function ligne(t, auj) {
     ? [`${t.ville} (${t.dep})`, t.hors && 'hors ligues suivies', r?.ronde ? `ronde ${r.ronde}/${r.total}` : f?.rondes && `${f.rondes} rondes`, n && `${n} joueur${n > 1 ? 's' : ''} ${DE_CLUB}`]
     : [`${t.ville} (${t.dep})`, f?.rondes && `${f.rondes} rondes`, f?.cadence && cadence(f.cadence)];
   const fini = t.termine || auj > (f?.fin || t.debut);
-  const badge = cours ? ` <span class="badge${fini ? ' fini' : ''}">${fini ? 'terminé' : 'en cours'}</span>` : '';
+  const badge = (t.cad ? ` <span class="badge cad ${esc(t.cad)}">${esc(CADENCES[t.cad] ?? t.cad)}</span>` : '')
+    + (cours ? ` <span class="badge${fini ? ' fini' : ''}">${fini ? 'terminé' : 'en cours'}</span>` : '');
   return `<details class="tournoi" data-ref="${t.ref}" ${ouverts.has(t.ref) ? 'open' : ''}>
     <summary><span class="date">${esc(jour(t.debut))}${fin ? `<small>au ${esc(jour(fin))}</small>` : ''}</span>
       <span class="titre"><b>${esc(t.nom)}</b>${badge}<small>${esc(resume.filter(Boolean).join(' · '))}</small></span></summary>
@@ -163,13 +168,17 @@ function ligne(t, auj) {
 
 function rendre() {
   const ligues = cal?.ligues?.length ? cal.ligues : CFG.ligues.map((code) => ({ code, nom: code }));
-  $('sous-titre').textContent = 'Cadence lente · ' + ligues.map((l) => l.nom).join(', ');
+  const cads = (CFG.cadences?.length ? CFG.cadences : ['Lent']).map((c) => CADENCES[c] ?? c);
+  $('sous-titre').textContent = 'Cadence ' + cads.join(', ').replace(/, ([^,]*)$/, ' et $1') + ' · ' + ligues.map((l) => l.nom).join(', ');
   const auj = iso(new Date());
   // Tournois en cours (jusqu'à 7 jours après la fin) ou à venir (la liste FFE n'est relue qu'une fois par nuit).
   // Un tournoi en cours dont les résultats montrent qu'aucun joueur du club n'y joue est masqué ; tant que rien n'est
-  // publié (avant la 1re ronde), il reste affiché. Un tournoi jeunes en cours reste affiché s'il compte des joueurs du club.
+  // publié (avant la 1re ronde), il reste affiché. Un tournoi jeunes, rapide ou blitz en cours reste affiché s'il compte
+  // des joueurs du club.
   const actifs = (cal?.tournois ?? []).filter((t) => t.debut && (t.debut > auj || (enCours(t, auj) && !sansClub(t))));
-  const tous = actifs.filter((t) => jeunes || !JEUNES.test(t.nom) || (enCours(t, auj) && nbClub(t)));
+  const club = (t) => enCours(t, auj) && nbClub(t);
+  const cacheJ = (t) => !jeunes && JEUNES.test(t.nom) && !club(t), cacheR = (t) => !rapides && RAPIDE(t) && !club(t);
+  const tous = actifs.filter((t) => !cacheJ(t) && !cacheR(t));
   // Terminés : historique de la saison, tournois où des joueurs du club ont joué (déjà filtrés par le relais)
   const refs = new Set(actifs.map((t) => t.ref));
   const archives = (cal?.termines ?? []).filter((t) => !refs.has(t.ref)).map((t) => ({ ...t, termine: true }));
@@ -183,11 +192,14 @@ function rendre() {
   const retenu = (t) => (!ligue || t.ligue === ligue)
     && (!q || norm([t.nom, t.ville, t.dep, t.fiche?.cadence, ...(t.fiche?.infos ?? []).map((x) => x[1])].join(' ')).includes(q));
   const visibles = tous.filter(retenu);
-  // Case « tournois jeunes », avec le nombre de ceux masqués pour la ligue et la recherche en cours
-  const masques = actifs.filter(retenu).length - visibles.length;
+  // Cases « tournois jeunes » et « rapides et blitz », avec le nombre de ceux masqués pour la ligue et la recherche en cours
+  const masquesJ = actifs.filter((t) => retenu(t) && cacheJ(t)).length, masquesR = actifs.filter((t) => retenu(t) && cacheR(t)).length;
   $('jeunes-option').hidden = !actifs.some((t) => JEUNES.test(t.nom));
   $('jeunes').checked = jeunes;
-  $('jeunes-txt').textContent = 'Afficher les tournois jeunes' +(masques ? ` (${masques})` : '');
+  $('jeunes-txt').textContent = 'Afficher les tournois jeunes' + (masquesJ ? ` (${masquesJ})` : '');
+  $('rapides-option').hidden = !actifs.some(RAPIDE);
+  $('rapides').checked = rapides;
+  $('rapides-txt').textContent = 'Afficher les tournois rapides et blitz' + (masquesR ? ` (${masquesR})` : '');
   // Trois sections : en cours (ceux qui comptent des joueurs du club d'abord), à venir par mois, terminés (plus récents d'abord)
   const cours = visibles.filter((t) => enCours(t, auj)).sort((a, b) => (nbClub(b) > 0) - (nbClub(a) > 0) || a.debut.localeCompare(b.debut));
   const avenir = visibles.filter((t) => !enCours(t, auj));
@@ -231,6 +243,7 @@ async function charger() {
 
 $('q').oninput = rendre;
 $('jeunes').onchange = (e) => { jeunes = e.target.checked; ecrire('jeunes', jeunes); rendre(); };
+$('rapides').onchange = (e) => { rapides = e.target.checked; ecrire('rapides', rapides); rendre(); };
 // Bouton dans le titre d'une ronde repliable : actualise sans déplier ni replier
 $('liste').addEventListener('click', (e) => {
   const b = e.target.closest('button.actu');

@@ -1,4 +1,4 @@
-// Relais du calendrier (Cloudflare Worker calendrier-ffe) : tournois à cadence lente annoncés sur echecs.asso.fr
+// Relais du calendrier (Cloudflare Worker calendrier-ffe) : tournois annoncés (cadences de config.js) sur echecs.asso.fr
 // dans les ligues de public/config.js, avec le détail de leur fiche.
 // Le site FFE met ~30 s par page : tout est préparé par la tâche planifiée et servi depuis KV, jamais lu à la demande.
 // Lecture seule : aucune page authentifiée, aucune écriture vers la FFE.
@@ -6,8 +6,10 @@ import { decode, cells, champsForm } from './ffe.js';
 
 const FFE = 'https://www.echecs.asso.fr/';
 const UA = 'Mozilla/5.0 (calendrier FFE relais)';
-// Annonces « cadence lente » de toute la France (Tournois.aspx, bouton OK de « Cadence ») : tournois à venir, 40 par page
-const LISTE = 'ListeTournois.aspx?Action=ANNONCE&Level=1';
+// Annonces de toute la France par cadence (Tournois.aspx, liste « Cadence » et bouton OK) : tournois à venir, 40 par page.
+// Codes de config.js (cadences) → numéro de la liste FFE (Level)
+export const CADENCES = { Lent: 1, UneHeure: 2, Rapide: 3, Blitz: 4 };
+const pListe = (cad) => 'ListeTournois.aspx?Action=ANNONCE&Level=' + CADENCES[cad];
 const pFiche = (ref) => 'FicheTournoi.aspx?Ref=' + ref;
 
 // Départements des ligues métropolitaines (régions de 2016), écrits comme dans la liste FFE.
@@ -174,7 +176,9 @@ function config(env) {
     for (const c of ligues) for (const d of LIGUES[c][1].split(' ')) ligueDe[d] = c;
     const club = +(js.match(/^\s*club:\s*(\d+)/m)?.[1] ?? 0);
     const horsLigues = js.match(/^\s*horsLigues:\s*(true|false)/m)?.[1] !== 'false';
-    return { appli: chaine('appli') ?? 'Calendrier FFE', entete: chaine('entete') ?? '#161616', ligues, ligueDe, club, clubNom: chaine('clubNom') ?? '', debutSaison: chaine('debutSaison') ?? '09-01', horsLigues };
+    const lues = (js.match(/^\s*cadences:\s*\[([^\]]*)\]/m)?.[1].match(/\w+/g) ?? []).filter((c) => CADENCES[c]);
+    const cadences = lues.length ? lues : ['Lent'];
+    return { cadences, appli: chaine('appli') ?? 'Calendrier FFE', entete: chaine('entete') ?? '#161616', ligues, ligueDe, club, clubNom: chaine('clubNom') ?? '', debutSaison: chaine('debutSaison') ?? '09-01', horsLigues };
   })());
 }
 
@@ -215,7 +219,7 @@ export async function recharger(env, maintenant = Date.now()) {
   let e = await env.CACHE.get('cron:etat', 'json');
   const jour = (t) => new Date(t).toISOString().slice(0, 10);
   const nuit = new Date(maintenant).getUTCHours() < 2;
-  if (!e || (nuit && jour(e.debut) !== jour(maintenant))) e = { debut: maintenant, file: ['liste:1'], lignes: [], horsLignes: [], res: {}, rondes: {}, faits: 0, echecs: {} };
+  if (!e || (nuit && jour(e.debut) !== jour(maintenant))) e = { debut: maintenant, file: [`liste:${cfg.cadences[0]}-1`], lignes: [], horsLignes: [], res: {}, rondes: {}, faits: 0, echecs: {} };
   e.horsLignes ??= []; e.res ??= {}; e.rondes ??= {}; // cycle commencé par une version précédente
   const auj = paris(maintenant).jour, demain = plusJours(auj, 1);
   if (!e.file.length) return { reste: 0, faits: e.faits, actif: false }; // rien à faire : pas d'écriture KV
@@ -225,24 +229,33 @@ export async function recharger(env, maintenant = Date.now()) {
     const [type, arg] = item.split(':');
     try {
       if (type === 'liste') {
-        const n = +arg;
+        // liste:<cadence>-<page> (« liste:Rapide-2 ») ; liste:<page> : cycle commencé par une version précédente
+        const [cad, page] = arg.includes('-') ? arg.split('-') : ['Lent', arg];
+        const n = +page;
+        e.forms ??= {};
         let html;
         if (n === 1) {
-          html = await lireFFE(LISTE);
-          e.form = champsForm(html);
+          html = await lireFFE(pListe(cad));
+          e.forms[cad] = champsForm(html);
         } else {
-          const body = new URLSearchParams(e.form);
+          const body = new URLSearchParams(e.forms[cad] ?? e.form);
           body.set('__EVENTTARGET', 'ctl00$ContentPlaceHolderMain$PagerFooter');
           body.set('__EVENTARGUMENT', String(n));
-          html = await lireFFE(LISTE, body);
+          html = await lireFFE(pListe(cad), body);
         }
         const { tournois, suite } = parseListe(html);
         if (!tournois.length) throw new Error('liste vide');
-        e.lignes.push(...tournois.filter((t) => cfg.ligueDe[t.dep]));
-        if (cfg.club && cfg.horsLigues) e.horsLignes.push(...tournois.filter((t) => !cfg.ligueDe[t.dep] && t.debut && t.debut <= demain));
-        if (suite && n < 30) e.file.push('liste:' + (n + 1));
+        // Cadence notée sur chaque tournoi, sauf la cadence lente
+        e.lignes.push(...tournois.filter((t) => cfg.ligueDe[t.dep]).map((t) => (cad === 'Lent' ? t : { ...t, cad })));
+        // Autres ligues : cadence lente seulement (les rapides et blitz, nombreux, demanderaient trop de lectures)
+        if (cfg.club && cfg.horsLigues && cad === 'Lent') e.horsLignes.push(...tournois.filter((t) => !cfg.ligueDe[t.dep] && t.debut && t.debut <= demain));
+        const suivante = cfg.cadences[cfg.cadences.indexOf(cad) + 1];
+        if (suite && n < 30) e.file.push(`liste:${cad}-${n + 1}`);
+        else if (suivante) e.file.push(`liste:${suivante}-1`); // cadence suivante, sur le même cycle
         else {
-          // Liste complète : elle remplace la précédente (une liste incomplète ne remplace rien)
+          // Listes de toutes les cadences complètes : elles remplacent la précédente (une liste incomplète ne remplace rien)
+          const vus = new Set();
+          e.lignes = e.lignes.filter((t) => !vus.has(t.ref) && vus.add(t.ref));
           await env.CACHE.put('liste', JSON.stringify(e.lignes), { metadata: { t: maintenant } });
           for (const t of e.lignes) {
             const f = await env.CACHE.getWithMetadata('f:' + t.ref);
@@ -256,6 +269,7 @@ export async function recharger(env, maintenant = Date.now()) {
           e.lignes = [];
           e.horsLignes = [];
           delete e.form;
+          delete e.forms;
           change = true;
         }
       } else if (type === 'fiche') {
@@ -446,7 +460,7 @@ async function publier(env, cfg, maintenant = Date.now()) {
   const auj = paris(maintenant).jour;
   const refs = new Set(l.value.map((t) => t.ref));
   const ancien = (await env.CACHE.get('calendrier', 'json'))?.tournois ?? [];
-  const base = ({ ref, ville, dep, nom, debut }) => ({ ref, ville, dep, nom, debut });
+  const base = ({ ref, ville, dep, nom, debut, cad }) => ({ ref, ville, dep, nom, debut, ...(cad ? { cad } : {}) });
   const restes = ancien.filter((t) => !refs.has(t.ref) && enCours(t, auj)).map(base);
   // Tournois hors ligues retenus par le cycle de nuit : affichés seulement en cours et avec des joueurs du club
   const vus = new Set([...refs, ...restes.map((t) => t.ref)]);

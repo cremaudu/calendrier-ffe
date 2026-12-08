@@ -46,6 +46,9 @@ h2.section { font-size:17px; margin:22px 0 8px; padding-bottom:4px; border-botto
 section.derniere { min-height:calc(100vh - var(--haut, 60px) - 16px); }
 h2.section small { font-size:13px; font-weight:400; color:var(--gris); margin-left:4px; }
 h2.section + h2.mois { margin-top:10px; }
+.badge.cad { background:var(--trait); color:var(--txt); font-weight:500; }
+.badge.cad.Rapide { background:#e8590c; color:#fff; font-weight:600; }
+.badge.cad.Blitz { background:#7b2cbf; color:#fff; font-weight:600; }
 .badge.fini { background:var(--trait); color:var(--txt); }
 .fiche h4 { font-size:14px; margin:12px 0 4px; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
 .fiche h4 small { font-weight:400; color:var(--gris); font-size:12px; }

@@ -1,6 +1,6 @@
 # Calendrier FFE
 
-Calendrier des tournois d'échecs à cadence lente de quelques ligues (Bretagne, Pays de la Loire et Normandie par défaut), avec le suivi des joueurs d'un club (Domloup par défaut) dans les tournois en cours. Il est lisible instantanément sur téléphone, sans attendre le site de la FFE (echecs.asso.fr), qui met jusqu'à 30 secondes par page.
+Calendrier des tournois d'échecs (cadence lente, rapide et blitz) de quelques ligues (Bretagne, Pays de la Loire et Normandie par défaut), avec le suivi des joueurs d'un club (Domloup par défaut) dans les tournois en cours. Il est lisible instantanément sur téléphone, sans attendre le site de la FFE (echecs.asso.fr), qui met jusqu'à 30 secondes par page.
 
 Adresse : <https://calendrier-ffe.domloup.workers.dev>
 
@@ -16,6 +16,7 @@ Adresse : <https://calendrier-ffe.domloup.workers.dev>
 - **Tournois des autres ligues** : affichés dans « En cours » s'ils comptent des joueurs du club.
 - **Recherche** par ville, tournoi ou organisateur, et **filtre** par ligue.
 - **Tournois jeunes** (championnats U10, U12…, « Open Jeunes ») masqués sauf si on coche la case qui les affiche. Le choix est gardé sur le téléphone.
+- **Tournois rapides et blitz** signalés par un badge, et masquables par une case.
 - **Installable** sur l'écran d'accueil du téléphone, et lisible hors ligne avec la dernière liste reçue.
 
 ## Fonctionnement
@@ -27,7 +28,7 @@ Le projet tient en deux parties, sans framework ni étape de construction :
 
 **Tout est préparé à l'avance** et s'affiche instantanément ; seul le bouton « Actualiser » fait lire le site FFE à la demande (une ronde, au plus une fois toutes les 2 minutes).
 
-- **Chaque nuit**, de 1h00 à 2h55 en hiver et de 2h00 à 3h55 en été (heure de Paris), le relais relit la liste nationale des tournois à cadence lente (5 pages en novembre 2026) et garde ceux des ligues choisies. Il lit ensuite les fiches des tournois nouveaux et celles lues il y a plus d'une semaine, la liste des joueurs du club une fois par semaine, et vérifie si les tournois des autres ligues qui viennent de commencer comptent des joueurs du club. Il travaille à 4 pages par passage, toutes les 5 minutes.
+- **Chaque nuit**, de 1h00 à 2h55 en hiver et de 2h00 à 3h55 en été (heure de Paris), le relais relit les listes nationales des tournois de chaque cadence choisie (cadence lente, 61 min, rapide, blitz : 17 pages ou plus en décembre 2026) et garde ceux des ligues choisies. Il lit ensuite les fiches des tournois nouveaux et celles lues il y a plus d'une semaine, la liste des joueurs du club une fois par semaine, et vérifie si les tournois des autres ligues à cadence lente qui viennent de commencer comptent des joueurs du club. Il travaille à 4 pages par passage, toutes les 5 minutes.
 - **Chaque soir à 20h**, il relit le classement et les rondes des tournois en cours, et n'en garde que les joueurs du club.
 - **Une liste incomplète** (page FFE en échec trois fois) ne remplace pas celle de la veille.
 - **Le téléphone** garde la dernière liste reçue, l'affiche tout de suite, puis demande au relais sa version, qui arrive en une fraction de seconde. Les tournois terminés disparaissent de l'affichage même si la liste n'a pas encore été relue.
@@ -61,6 +62,8 @@ Tout se règle dans `public/config.js` :
 | --- | --- |
 | `appli` | nom de l'appli (titre et nom une fois installée) |
 | `ligues` | ligues affichées, par leur code : ARA, BFC, BRE, CRS, CVL, EST, HDF, IDF, NAQ, NOR, OCC, PAC, PDL |
+| `cadences` | listes FFE lues : `'Lent'` (cadence lente), `'UneHeure'` (61 min), `'Rapide'`, `'Blitz'` |
+| `rapides` | tournois rapides et blitz affichés à la première visite (`false` : masqués) |
 | `jeunes` | tournois jeunes affichés à la première visite (`false` : masqués) |
 | `club`, `clubNom` | club suivi : numéro FFE (1918) et nom court (Domloup) |
 | `horsLigues` | tournois des autres ligues avec des joueurs du club (`false` : ignorés) |
@@ -73,7 +76,7 @@ Le nom du déploiement (`name` dans `wrangler.jsonc`) donne le début de l'adres
 ## Limites connues
 
 - L'appli lit le site FFE en analysant ses pages : une refonte du site fédéral la casserait.
-- Un tournoi annoncé dans la journée n'apparaît que le lendemain matin ; un tournoi d'une autre ligue, la nuit qui suit sa première journée.
+- Un tournoi annoncé dans la journée n'apparaît que le lendemain matin ; un tournoi d'une autre ligue, la nuit qui suit sa première journée. Les tournois rapides et blitz des autres ligues ne sont pas suivis.
 - Les résultats n'arrivent que quand l'arbitre les publie sur le site FFE ; les inscriptions n'y sont pas visibles.
 - Les tournois jeunes sont repérés par leur nom (catégorie d'âge ou mot « jeunes ») : un nom inhabituel peut échapper au filtre.
 
