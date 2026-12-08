@@ -29,7 +29,7 @@ Le projet tient en deux parties, sans framework ni étape de construction :
 
 **Tout est préparé à l'avance** et s'affiche instantanément ; seul le bouton « Actualiser » fait lire le site FFE à la demande (une ronde, au plus une fois toutes les 2 minutes).
 
-- **Chaque nuit**, de 1h00 à 2h55 en hiver et de 2h00 à 3h55 en été (heure de Paris), le relais relit les listes nationales des tournois de chaque cadence choisie (cadence lente, 61 min, rapide, blitz : 17 pages ou plus en décembre 2026) et garde ceux des ligues choisies. Il lit ensuite les fiches des tournois nouveaux et celles lues il y a plus d'une semaine, la liste des joueurs du club une fois par semaine, et vérifie si les tournois des autres ligues à cadence lente qui viennent de commencer comptent des joueurs du club. Il travaille à 4 pages par passage, toutes les 5 minutes.
+- **Chaque nuit**, de 1h00 à 2h55 en hiver et de 2h00 à 3h55 en été (heure de Paris), le relais relit les listes nationales des tournois de chaque cadence choisie (cadence lente, 61 min, rapide, blitz : 17 pages ou plus en décembre 2026) et garde ceux des ligues choisies. Il lit ensuite les fiches des tournois nouveaux et celles lues il y a plus d'une semaine, la liste des joueurs du club une fois par semaine, et vérifie si les tournois des autres ligues à cadence lente qui viennent de commencer comptent des joueurs du club. Il passe toutes les 5 minutes et lit à chaque fois autant de pages que possible en 3 minutes (20 au plus) : quelques passages la nuit, quand le site FFE répond vite.
 - **Chaque soir à 20h**, il relit le classement et les rondes des tournois en cours, et n'en garde que les joueurs du club.
 - **Une liste incomplète** (page FFE en échec trois fois) ne remplace pas celle de la veille.
 - **Le téléphone** garde la dernière liste reçue, l'affiche tout de suite, puis demande au relais sa version, qui arrive en une fraction de seconde. Les tournois terminés disparaissent de l'affichage même si la liste n'a pas encore été relue.
@@ -61,7 +61,7 @@ Pour travailler en local :
 node dev.mjs          # http://localhost:8788
 ```
 
-Le serveur local part d'un stockage vide : chaque appel à <http://localhost:8788/api/dev-cron> exécute un passage de la recharge (cycle de nuit, puis celui du soir ; 4 pages FFE par passage).
+Le serveur local part d'un stockage vide : chaque appel à <http://localhost:8788/api/dev-cron> exécute un passage de la recharge (cycle de nuit, puis celui du soir ; jusqu'à 20 pages FFE ou 3 minutes par passage).
 
 ## Réglages
 

@@ -236,12 +236,17 @@ function valider(o) {
    Déclenchée toutes les 5 min, elle ne lance qu'un cycle par nuit (00h00-01h55 UTC), plus un tout premier
    dès le déploiement. Un cycle : les pages de la liste (la 1re en lecture simple, les suivantes par postback
    sur le formulaire de la 1re), puis les fiches nouvelles ou lues il y a plus d'une semaine, et la liste des joueurs
-   du club si elle a plus d'une semaine (la nuit, le site FFE répond vite). 4 pages par passage.
+   du club si elle a plus d'une semaine (la nuit, le site FFE répond vite). Un passage lit des pages tant qu'il lui reste
+   du temps (DUREE_PASSAGE) : quelques secondes par page la nuit, jusqu'à 30 s en journée.
    Hors des ligues de config.js (horsLigues) : un tournoi de la liste nationale qui commence le jour même ou le
    lendemain est retenu (clé hors), car il quitte la liste FFE dès qu'il a commencé. Une fois commencé, son classement
    est lu chaque nuit tant qu'aucun joueur du club n'y figure ; s'il en compte, il est suivi comme les autres
    (rondes, suivi de 20h, bouton « Actualiser ») et apparaît dans « En cours », puis « Terminés ». */
-const PAR_PASSAGE = 4;
+// Un passage enchaîne les pages pendant 3 min au plus (le cron suivant part 5 min après ; une page commencée peut
+// durer jusqu'à 90 s), et 20 pages au plus (temps CPU et requêtes sortantes limités par invocation sur l'offre gratuite).
+const DUREE_PASSAGE = 180000;
+const PAGES_PASSAGE = 20;
+const reste = (debut, duree) => Date.now() - debut < duree;
 const FICHE_VALIDE = 7 * 86400000;
 const CLUB_VALIDE = 7 * 86400000;
 
@@ -264,7 +269,8 @@ async function pageClub(env, cfg, e, n) {
 }
 const JOURS_FICHE = 120; // une fiche non relue disparaît de KV au bout de 4 mois (tournoi passé)
 
-export async function recharger(env, maintenant = Date.now()) {
+export async function recharger(env, maintenant = Date.now(), duree = DUREE_PASSAGE) {
+  const t0 = Date.now();
   const cfg = await config(env);
   let e = await env.CACHE.get('cron:etat', 'json');
   const jour = (t) => new Date(t).toISOString().slice(0, 10);
@@ -274,7 +280,7 @@ export async function recharger(env, maintenant = Date.now()) {
   const auj = paris(maintenant).jour, demain = plusJours(auj, 1);
   if (!e.file.length) return { reste: 0, faits: e.faits, actif: false }; // rien à faire : pas d'écriture KV
   let change = false;
-  for (let i = 0; i < PAR_PASSAGE && e.file.length; i++) {
+  for (let i = 0; i < PAGES_PASSAGE && e.file.length && reste(t0, duree); i++) {
     const item = e.file[0];
     const [type, arg] = item.split(':');
     try {
@@ -413,10 +419,11 @@ export const enCours = (t, auj) => !!t.debut && t.debut <= auj && auj <= plus7(t
    Chaque jour à 20h (Paris), un cycle relit pour chaque tournoi en cours le classement et les rondes pas encore
    terminées ; seules les lignes des joueurs du club sont gardées (clé r:<ref>). Les joueurs du club viennent de la
    clé club, relue chaque semaine par le cycle de nuit ; tant qu'elle n'existe pas, ce cycle la lit d'abord.
-   Même rythme que la nuit : 4 pages par passage, 3 essais par page. */
+   Même rythme que la nuit (DUREE_PASSAGE, PAGES_PASSAGE), 3 essais par page. */
 const JOURS_RESULTATS = 60;
 
-export async function suivre(env, maintenant = Date.now()) {
+export async function suivre(env, maintenant = Date.now(), duree = DUREE_PASSAGE) {
+  const t0 = Date.now();
   const cfg = await config(env);
   if (!cfg.club) return { reste: 0, actif: false };
   let e = await env.CACHE.get('cron:soir', 'json');
@@ -428,8 +435,18 @@ export async function suivre(env, maintenant = Date.now()) {
     const file = (await env.CACHE.get('club')) == null ? ['club:1', 'suivi'] : ['suivi'];
     e = { debut: maintenant, jour: e || soir ? p.jour : '', file, res: {}, rondes: {}, faits: 0, echecs: {} };
   }
+  // Tournois ajoutés depuis /admin à suivre tout de suite (clé a-suivre). Ils n'en sortent qu'à la fin du cycle qui
+  // les a traités : un passage concurrent qui réécrirait cron:soir sans eux ne les perd pas.
+  const aSuivre = (await env.CACHE.get('a-suivre', 'json')) ?? [];
+  e.draines ??= [];
+  for (const a of aSuivre) {
+    if (e.draines.includes(a.ref)) continue;
+    e.draines.push(a.ref);
+    if (!e.file.includes('cl:' + a.ref)) e.file.push('cl:' + a.ref);
+    e.rondes[a.ref] = a.rondes;
+  }
   if (!e.file.length) return { reste: 0, faits: e.faits, actif: false };
-  for (let i = 0; i < PAR_PASSAGE && e.file.length; i++) {
+  for (let i = 0; i < PAGES_PASSAGE && e.file.length && reste(t0, duree); i++) {
     const item = e.file[0];
     const [type, arg] = item.split(':');
     try {
@@ -437,7 +454,7 @@ export async function suivre(env, maintenant = Date.now()) {
         await pageClub(env, cfg, e, +arg); // pas encore de liste du club (premier déploiement)
       } else if (type === 'suivi') {
         const cal = await env.CACHE.get('calendrier', 'json');
-        for (const t of cal?.tournois ?? []) if (enCours(t, p.jour)) { e.file.push('cl:' + t.ref); e.rondes[t.ref] = +(t.fiche?.rondes ?? 0); }
+        for (const t of cal?.tournois ?? []) if (enCours(t, p.jour) && !e.file.includes('cl:' + t.ref)) { e.file.push('cl:' + t.ref); e.rondes[t.ref] = +(t.fiche?.rondes ?? 0); }
       } else await itemResultats(env, cfg, e, item);
       e.file.shift();
       e.faits++;
@@ -452,6 +469,12 @@ export async function suivre(env, maintenant = Date.now()) {
     for (const [ref, r] of Object.entries(e.res)) await env.CACHE.put('r:' + ref, JSON.stringify(r), { expirationTtl: JOURS_RESULTATS * 86400 });
     await publier(env, cfg, maintenant);
     e.res = {};
+    if (e.draines.length) {
+      const fait = new Set(e.draines);
+      const restants = ((await env.CACHE.get('a-suivre', 'json')) ?? []).filter((a) => !fait.has(a.ref));
+      await env.CACHE.put('a-suivre', JSON.stringify(restants));
+      e.draines = [];
+    }
   }
   e.maj = maintenant;
   await env.CACHE.put('cron:soir', JSON.stringify(e));
@@ -509,8 +532,8 @@ function autorise(req, env) {
 }
 
 // Ajout d'un tournoi par sa référence FFE (FicheTournoi.aspx?Ref=…) : fiche lue tout de suite, tournoi gardé dans la
-// clé ajouts et publié. S'il a commencé, son classement et ses rondes sont mis en file du suivi du soir, que le prochain
-// passage de la tâche planifiée (5 min au plus) traite.
+// clé ajouts et publié. S'il a commencé, il est noté dans la clé a-suivre : le suivi du soir met son classement et ses
+// rondes en file dès le passage lancé par l'ajout (ou, à défaut, celui du cron).
 export async function ajouter(env, ref, maintenant = Date.now()) {
   const cfg = await config(env);
   const html = await lireFFE(pFiche(ref));
@@ -524,17 +547,15 @@ export async function ajouter(env, ref, maintenant = Date.now()) {
   await env.CACHE.put('ajouts', JSON.stringify(ajouts));
   const auj = paris(maintenant).jour, suivi = !!cfg.club && t.debut <= auj && enCours({ ...t, fiche: f }, auj);
   if (suivi) {
-    const e = (await env.CACHE.get('cron:soir', 'json')) ?? { debut: maintenant, jour: '', file: [], res: {}, rondes: {}, faits: 0, echecs: {} };
-    e.res ??= {}; e.rondes ??= {}; e.maj ??= maintenant;
-    if (!e.file.includes('cl:' + ref)) e.file.push('cl:' + ref);
-    e.rondes[ref] = +(f.rondes || 0);
-    await env.CACHE.put('cron:soir', JSON.stringify(e));
+    const a = ((await env.CACHE.get('a-suivre', 'json')) ?? []).filter((x) => x.ref !== ref);
+    a.push({ ref, rondes: +(f.rondes || 0) });
+    await env.CACHE.put('a-suivre', JSON.stringify(a));
   }
   await publier(env, cfg, maintenant);
   return { ...t, fin: f.fin, suivi };
 }
 
-async function admin(req, env, chemin) {
+async function admin(req, env, ctx, chemin) {
   autorise(req, env);
   const corps = async () => { try { return await req.json(); } catch { throw new Refus(400, 'JSON attendu'); } };
   const ajouts = async () => (await env.CACHE.get('ajouts', 'json')) ?? [];
@@ -555,7 +576,12 @@ async function admin(req, env, chemin) {
   if (chemin === 'ajout') {
     const ref = +new URL(req.url).searchParams.get('ref');
     if (!Number.isInteger(ref) || ref <= 0) throw new Refus(400, 'référence invalide');
-    if (req.method === 'POST') return await ajouter(env, ref);
+    if (req.method === 'POST') {
+      const t = await ajouter(env, ref);
+      // Déjà commencé : premier passage tout de suite, sans attendre le cron (25 s au plus, durée permise après la réponse)
+      if (t.suivi) ctx.waitUntil(passage(env, Date.now(), 25000).catch(() => {}));
+      return t;
+    }
     if (req.method === 'DELETE') {
       await env.CACHE.put('ajouts', JSON.stringify((await ajouts()).filter((a) => a.ref !== ref)));
       await publier(env, await config(env));
@@ -623,9 +649,9 @@ async function publier(env, cfg, maintenant = Date.now()) {
 }
 
 // Un passage de la tâche planifiée : le cycle de nuit d'abord, le suivi du soir s'il n'a rien fait
-export async function passage(env, maintenant = Date.now()) {
-  const nuit = await recharger(env, maintenant);
-  return nuit.actif ? { nuit } : { nuit, soir: await suivre(env, maintenant) };
+export async function passage(env, maintenant = Date.now(), duree = DUREE_PASSAGE) {
+  const nuit = await recharger(env, maintenant, duree);
+  return nuit.actif ? { nuit } : { nuit, soir: await suivre(env, maintenant, duree) };
 }
 const liguesDe = (cfg) => cfg.ligues.map((code) => ({ code, nom: LIGUES[code][0] }));
 
@@ -636,7 +662,7 @@ export default {
   async scheduled(ev, env, ctx) {
     ctx.waitUntil(passage(env));
   },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const u = new URL(req.url);
     try {
       if (u.pathname === '/manifest.webmanifest') {
@@ -668,7 +694,7 @@ export default {
 `, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } });
       }
       if (u.pathname.startsWith('/api/admin/')) {
-        try { return json(await admin(req, env, u.pathname.slice('/api/admin/'.length))); }
+        try { return json(await admin(req, env, ctx, u.pathname.slice('/api/admin/'.length))); }
         catch (e) { if (e instanceof Refus) return json({ erreur: e.message }, e.status); throw e; }
       }
       // État des cycles planifiés, nuit (liste et fiches) et soir (résultats des tournois en cours) : diagnostic
