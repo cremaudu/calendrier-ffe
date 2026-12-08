@@ -93,6 +93,17 @@ export function parseFiche(html) {
   };
 }
 
+// En-tête d'une fiche, pour un tournoi ajouté à la main (absent des listes lues) : nom, lieu (« 35 - REDON »)
+// et cadence, d'après le classement Elo du tournoi (Elo rapide : rapide, ou blitz jusqu'à 10 min par joueur).
+export function enteteFiche(html, f) {
+  const span = (id) => decode(html.match(new RegExp(`<span id="ctl00_ContentPlaceHolderMain_Label${id}"[^>]*>([\\s\\S]*?)</span>`))?.[1] ?? '');
+  const [, dep = '', ville = ''] = span('Lieu').match(/^(\w{2,3})\s*-\s*(.*)$/) ?? [];
+  const m = f.cadence.match(/^(?:(\d+)h)?\s*(?:(\d+)')?\s*(?:\+\s*\[(\d+)'')?/) ?? [];
+  const minutes = 60 * +(m[1] ?? 0) + +(m[2] ?? 0) + +(m[3] ?? 0); // 60 coups : n secondes par coup = n minutes
+  const cad = span('EloBlitz') ? 'Blitz' : span('EloRapide') ? (minutes && minutes <= 10 ? 'Blitz' : 'Rapide') : '';
+  return { nom: span('Nom'), ville, dep, ...(cad ? { cad } : {}) };
+}
+
 /* ---------- Résultats (tournois en cours) ----------
    Pages Papi du site FFE : Resultats.aspx?URL=Tournois/Id/<ref>/<ref>&Action=Cl (classement), 01, 02… (rondes).
    Sans résultats publiés : « Désolé, le fichier n'existe pas... » (pas de ligne papi_titre). */
@@ -165,21 +176,59 @@ async function lireFFE(path, body) {
   return html;
 }
 
-// Configuration lue dans public/config.js (clés au nom unique, valeurs littérales simples)
-let cfgMemo;
-function config(env) {
-  return (cfgMemo ??= (async () => {
+// Configuration : valeurs de public/config.js (clés au nom unique, valeurs littérales simples), remplacées par celles
+// enregistrées depuis la page /admin (clé KV config). Elles s'appliquent aussi à la page, par /api/config.js.
+let baseMemo;
+function base(env) {
+  return (baseMemo ??= (async () => {
     const js = await (await env.ASSETS.fetch(new Request('https://assets/config.js'))).text();
-    const chaine = (cle) => js.match(new RegExp('^\\s*' + cle + ':\\s*([\'"])(.*?)\\1', 'm'))?.[2];
-    const ligues = (js.match(/^\s*ligues:\s*\[([^\]]*)\]/m)?.[1].match(/[A-Z]{3}/g) ?? []).filter((c) => LIGUES[c]);
-    const ligueDe = {};
-    for (const c of ligues) for (const d of LIGUES[c][1].split(' ')) ligueDe[d] = c;
-    const club = +(js.match(/^\s*club:\s*(\d+)/m)?.[1] ?? 0);
-    const horsLigues = js.match(/^\s*horsLigues:\s*(true|false)/m)?.[1] !== 'false';
-    const lues = (js.match(/^\s*cadences:\s*\[([^\]]*)\]/m)?.[1].match(/\w+/g) ?? []).filter((c) => CADENCES[c]);
-    const cadences = lues.length ? lues : ['Lent'];
-    return { cadences, appli: chaine('appli') ?? 'Calendrier FFE', entete: chaine('entete') ?? '#161616', ligues, ligueDe, club, clubNom: chaine('clubNom') ?? '', debutSaison: chaine('debutSaison') ?? '09-01', horsLigues };
+    const chaine = (k) => js.match(new RegExp('^\\s*' + k + ':\\s*([\'"])(.*?)\\1', 'm'))?.[2];
+    const bool = (k, d) => { const v = js.match(new RegExp('^\\s*' + k + ':\\s*(true|false)', 'm'))?.[1]; return v ? v === 'true' : d; };
+    const liste = (k) => js.match(new RegExp('^\\s*' + k + ':\\s*\\[([^\\]]*)\\]', 'm'))?.[1].match(/\w+/g) ?? [];
+    const couleur = (k, d) => js.match(new RegExp('\\b' + k + ":\\s*'(#[0-9a-fA-F]{6})'"))?.[1] ?? d;
+    return {
+      appli: chaine('appli') ?? 'Calendrier FFE', ligues: liste('ligues'), cadences: liste('cadences'),
+      rapides: bool('rapides', true), jeunes: bool('jeunes', false),
+      club: +(js.match(/^\s*club:\s*(\d+)/m)?.[1] ?? 0), clubNom: chaine('clubNom') ?? '', horsLigues: bool('horsLigues', true),
+      debutSaison: chaine('debutSaison') ?? '09-01', logo: chaine('logo') ?? '',
+      couleurs: { entete: couleur('entete', '#161616'), accent: couleur('accent', '#f6c500'), bouton: couleur('bouton', '#0070c0') },
+    };
   })());
+}
+// Réglages en vigueur (forme de window.CONFIG)
+async function reglages(env) {
+  const b = await base(env), k = await env.CACHE.get('config', 'json');
+  return k ? { ...b, ...k, couleurs: { ...b.couleurs, ...k.couleurs } } : b;
+}
+async function config(env) {
+  const o = await reglages(env);
+  const ligues = o.ligues.filter((c) => LIGUES[c]);
+  const ligueDe = {};
+  for (const c of ligues) for (const d of LIGUES[c][1].split(' ')) ligueDe[d] = c;
+  const cadences = o.cadences.filter((c) => CADENCES[c]);
+  return {
+    appli: o.appli, entete: o.couleurs.entete, ligues, ligueDe, cadences: cadences.length ? cadences : ['Lent'],
+    club: o.club, clubNom: o.clubNom, debutSaison: o.debutSaison, horsLigues: o.horsLigues,
+  };
+}
+// Réglages envoyés par la page /admin : vérifiés champ par champ (Refus 400 sinon)
+function valider(o) {
+  const err = (m) => { throw new Refus(400, m); };
+  const texte = (v, max, nom) => (typeof v === 'string' && v.length <= max ? v.trim() : err(nom + ' invalide'));
+  const bool = (v, nom) => (typeof v === 'boolean' ? v : err(nom + ' invalide'));
+  const parmi = (v, table, nom) => (Array.isArray(v) && v.length && v.every((c) => Object.hasOwn(table, c)) ? [...new Set(v)] : err(nom + ' : au moins un choix'));
+  const couleur = (v) => (/^#[0-9a-fA-F]{6}$/.test(v ?? '') ? v : err('couleur invalide'));
+  const logo = texte(o.logo, 200, 'logo');
+  if (logo && !/^[\w.\/-]+$/.test(logo) && !/^https:\/\/\S+$/.test(logo)) err('logo : nom de fichier ou adresse https');
+  if (!/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(o.debutSaison ?? '')) err('début de saison : MM-JJ');
+  if (!Number.isInteger(o.club) || o.club < 0) err('numéro de club invalide');
+  return {
+    appli: texte(o.appli, 60, 'nom') || err("nom de l'appli vide"), ligues: parmi(o.ligues, LIGUES, 'ligues'),
+    cadences: parmi(o.cadences, CADENCES, 'cadences'), rapides: bool(o.rapides, 'rapides'), jeunes: bool(o.jeunes, 'jeunes'),
+    club: o.club, clubNom: texte(o.clubNom, 60, 'nom du club'), horsLigues: bool(o.horsLigues, 'autres ligues'),
+    debutSaison: o.debutSaison, logo,
+    couleurs: { entete: couleur(o.couleurs?.entete), accent: couleur(o.couleurs?.accent), bouton: couleur(o.couleurs?.bouton) },
+  };
 }
 
 /* ---------- Tâche planifiée ----------
@@ -257,7 +306,8 @@ export async function recharger(env, maintenant = Date.now()) {
           const vus = new Set();
           e.lignes = e.lignes.filter((t) => !vus.has(t.ref) && vus.add(t.ref));
           await env.CACHE.put('liste', JSON.stringify(e.lignes), { metadata: { t: maintenant } });
-          for (const t of e.lignes) {
+          const ajouts = (await env.CACHE.get('ajouts', 'json')) ?? [];
+          for (const t of [...e.lignes, ...ajouts.filter((a) => !vus.has(a.ref))]) {
             const f = await env.CACHE.getWithMetadata('f:' + t.ref);
             if (!f.value || maintenant - (f.metadata?.t ?? 0) > FICHE_VALIDE) e.file.push('fiche:' + t.ref);
           }
@@ -446,6 +496,76 @@ export async function actualiser(env, ref, n, maintenant = Date.now()) {
   return r;
 }
 
+/* ---------- Page /admin ----------
+   Protégée par le mot de passe ADMIN_MDP (secret Cloudflare : npx wrangler secret put ADMIN_MDP ; en local : .dev.vars),
+   envoyé dans l'en-tête Authorization: Bearer. Sans secret, l'administration est fermée. */
+function autorise(req, env) {
+  const mdp = env.ADMIN_MDP, recu = (req.headers.get('Authorization') ?? '').replace(/^Bearer /, '');
+  if (!mdp) throw new Refus(503, "mot de passe d'administration non configuré");
+  let diff = mdp.length ^ recu.length; // comparaison en temps constant
+  for (let i = 0; i < mdp.length; i++) diff |= mdp.charCodeAt(i) ^ recu.charCodeAt(i);
+  if (diff) throw new Refus(401, 'mot de passe incorrect');
+}
+
+// Ajout d'un tournoi par sa référence FFE (FicheTournoi.aspx?Ref=…) : fiche lue tout de suite, tournoi gardé dans la
+// clé ajouts et publié. S'il a commencé, son classement et ses rondes sont mis en file du suivi du soir, que le prochain
+// passage de la tâche planifiée (5 min au plus) traite.
+export async function ajouter(env, ref, maintenant = Date.now()) {
+  const cfg = await config(env);
+  const html = await lireFFE(pFiche(ref));
+  let f;
+  try { f = parseFiche(html); } catch { throw new Refus(404, 'tournoi ' + ref + ' introuvable sur le site FFE'); }
+  const t = { ref, ...enteteFiche(html, f), debut: f.debut };
+  if (!t.nom || !t.debut) throw new Refus(404, 'tournoi ' + ref + ' introuvable sur le site FFE');
+  await env.CACHE.put('f:' + ref, JSON.stringify(f), { metadata: { t: Date.now() }, expirationTtl: JOURS_FICHE * 86400 });
+  const ajouts = ((await env.CACHE.get('ajouts', 'json')) ?? []).filter((a) => a.ref !== ref);
+  ajouts.push(t);
+  await env.CACHE.put('ajouts', JSON.stringify(ajouts));
+  const auj = paris(maintenant).jour, suivi = !!cfg.club && t.debut <= auj && enCours({ ...t, fiche: f }, auj);
+  if (suivi) {
+    const e = (await env.CACHE.get('cron:soir', 'json')) ?? { debut: maintenant, jour: '', file: [], res: {}, rondes: {}, faits: 0, echecs: {} };
+    e.res ??= {}; e.rondes ??= {}; e.maj ??= maintenant;
+    if (!e.file.includes('cl:' + ref)) e.file.push('cl:' + ref);
+    e.rondes[ref] = +(f.rondes || 0);
+    await env.CACHE.put('cron:soir', JSON.stringify(e));
+  }
+  await publier(env, cfg, maintenant);
+  return { ...t, fin: f.fin, suivi };
+}
+
+async function admin(req, env, chemin) {
+  autorise(req, env);
+  const corps = async () => { try { return await req.json(); } catch { throw new Refus(400, 'JSON attendu'); } };
+  const ajouts = async () => (await env.CACHE.get('ajouts', 'json')) ?? [];
+  if (chemin === 'etat' && req.method === 'GET') {
+    const enregistre = await env.CACHE.get('config', 'json');
+    return {
+      reglages: await reglages(env), defaut: await base(env), modifie: !!enregistre, ajouts: await ajouts(),
+      ligues: Object.entries(LIGUES).map(([code, [nom]]) => ({ code, nom })), cadences: Object.keys(CADENCES),
+    };
+  }
+  if (chemin === 'config' && req.method === 'POST') {
+    const avant = await reglages(env), o = valider(await corps());
+    await env.CACHE.put('config', JSON.stringify(o));
+    if (o.club !== avant.club) await env.CACHE.delete('club'); // autre club : liste de ses joueurs à relire
+    return { reglages: o };
+  }
+  if (chemin === 'config' && req.method === 'DELETE') { await env.CACHE.delete('config'); return { reglages: await base(env) }; }
+  if (chemin === 'ajout') {
+    const ref = +new URL(req.url).searchParams.get('ref');
+    if (!Number.isInteger(ref) || ref <= 0) throw new Refus(400, 'référence invalide');
+    if (req.method === 'POST') return await ajouter(env, ref);
+    if (req.method === 'DELETE') {
+      await env.CACHE.put('ajouts', JSON.stringify((await ajouts()).filter((a) => a.ref !== ref)));
+      await publier(env, await config(env));
+      return { ok: true };
+    }
+  }
+  // Nouveau cycle de nuit au prochain passage (5 min au plus) : listes, fiches et liste du club relues avec les réglages en vigueur
+  if (chemin === 'relire' && req.method === 'POST') { await env.CACHE.delete('cron:etat'); return { ok: true }; }
+  throw new Refus(404, 'inconnu');
+}
+
 // Saison d'une date ISO (« 2026-2027 »), qui commence le jour debutSaison (« MM-JJ ») de config.js
 const saisonDe = (iso, debut) => { const a = +iso.slice(0, 4) - (iso.slice(5) < debut ? 1 : 0); return `${a}-${a + 1}`; };
 const avecClub = (r) => !!r && !r.absent && !!(r.classement?.lignes?.length || r.noms?.length);
@@ -460,19 +580,23 @@ async function publier(env, cfg, maintenant = Date.now()) {
   const auj = paris(maintenant).jour;
   const refs = new Set(l.value.map((t) => t.ref));
   const ancien = (await env.CACHE.get('calendrier', 'json'))?.tournois ?? [];
-  const base = ({ ref, ville, dep, nom, debut, cad }) => ({ ref, ville, dep, nom, debut, ...(cad ? { cad } : {}) });
+  const base = ({ ref, ville, dep, nom, debut, cad, ajout }) => ({ ref, ville, dep, nom, debut, ...(cad ? { cad } : {}), ...(ajout ? { ajout } : {}) });
   const restes = ancien.filter((t) => !refs.has(t.ref) && enCours(t, auj)).map(base);
   // Tournois hors ligues retenus par le cycle de nuit : affichés seulement en cours et avec des joueurs du club
   const vus = new Set([...refs, ...restes.map((t) => t.ref)]);
   const hors = (cfg.horsLigues ? (await env.CACHE.get('hors', 'json')) ?? [] : []).filter((t) => !vus.has(t.ref)).map(base);
+  for (const t of hors) vus.add(t.ref);
+  // Tournois ajoutés depuis la page /admin : affichés, quelle que soit leur ligue, tant qu'ils sont à venir ou en cours
+  const ajouts = ((await env.CACHE.get('ajouts', 'json')) ?? []).filter((t) => !vus.has(t.ref)).map((t) => base({ ...t, ajout: true }));
   const tournois = [];
-  for (const t of [...restes, ...hors, ...l.value]) {
+  for (const t of [...restes, ...hors, ...ajouts, ...l.value]) {
     const fiche = await env.CACHE.get('f:' + t.ref, 'json');
     const dansLigues = !!cfg.ligueDe[t.dep];
     const x = { ...t, ligue: cfg.ligueDe[t.dep] ?? LIGUE_DEP[t.dep] ?? '', ...(dansLigues ? {} : { hors: true }), ...(fiche ? { fiche } : {}) };
+    if (t.ajout && !(x.debut > auj || enCours(x, auj))) continue;
     const r = enCours(x, auj) ? await env.CACHE.get('r:' + t.ref, 'json') : null;
     if (r) x.resultats = r;
-    if (!dansLigues && !avecClub(r)) continue;
+    if (!dansLigues && !t.ajout && !avecClub(r)) continue;
     tournois.push(x);
   }
   tournois.sort((a, b) => a.debut.localeCompare(b.debut));
@@ -532,6 +656,15 @@ export default {
         const ref = +u.searchParams.get('ref'), n = +u.searchParams.get('ronde');
         if (!Number.isInteger(ref) || ref <= 0 || !Number.isInteger(n) || n < 1 || n > 99) return json({ erreur: 'paramètres invalides' }, 400);
         try { return json(await actualiser(env, ref, n)); }
+        catch (e) { if (e instanceof Refus) return json({ erreur: e.message }, e.status); throw e; }
+      }
+      // Réglages de la page /admin appliqués à la page (après config.js)
+      if (u.pathname === '/api/config.js') {
+        return new Response(`window.CONFIG = Object.assign(window.CONFIG || {}, ${JSON.stringify(await reglages(env))});
+`, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } });
+      }
+      if (u.pathname.startsWith('/api/admin/')) {
+        try { return json(await admin(req, env, u.pathname.slice('/api/admin/'.length))); }
         catch (e) { if (e instanceof Refus) return json({ erreur: e.message }, e.status); throw e; }
       }
       // État des cycles planifiés, nuit (liste et fiches) et soir (résultats des tournois en cours) : diagnostic

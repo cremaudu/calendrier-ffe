@@ -17,6 +17,7 @@ Adresse : <https://calendrier-ffe.domloup.workers.dev>
 - **Recherche** par ville, tournoi ou organisateur, et **filtre** par ligue.
 - **Tournois jeunes** (championnats U10, U12…, « Open Jeunes ») masqués sauf si on coche la case qui les affiche. Le choix est gardé sur le téléphone.
 - **Tournois rapides et blitz** signalés par un badge, et masquables par une case.
+- **Page d'administration** (`/admin`, protégée par mot de passe) : réglages ci-dessous modifiables en ligne, ajout d'un tournoi par sa référence FFE (le nombre après `Ref=` dans l'adresse de sa fiche), même déjà commencé ou d'une autre ligue, et relecture immédiate du site FFE.
 - **Installable** sur l'écran d'accueil du téléphone, et lisible hors ligne avec la dernière liste reçue.
 
 ## Fonctionnement
@@ -44,6 +45,14 @@ npx wrangler login
 npx wrangler deploy
 ```
 
+Mot de passe de la page `/admin` (secret Cloudflare, jamais dans le dépôt) :
+
+```sh
+npx wrangler secret put ADMIN_MDP
+```
+
+En local, il se met dans un fichier `.dev.vars` (ignoré par git) : `ADMIN_MDP=…`.
+
 Le premier déploiement crée l'espace de stockage des copies et affiche l'adresse, du type `https://calendrier-ffe.<votre-compte>.workers.dev`. La liste apparaît en un quart d'heure environ et le détail des fiches en moins d'une heure. Ensuite, tout se met à jour chaque nuit.
 
 Pour travailler en local :
@@ -56,7 +65,7 @@ Le serveur local part d'un stockage vide : chaque appel à <http://localhost:878
 
 ## Réglages
 
-Tout se règle dans `public/config.js` :
+Tout se règle dans `public/config.js` (valeurs par défaut), ou en ligne depuis la page `/admin`, dont les réglages remplacent ceux du fichier :
 
 | Réglage | Rôle |
 | --- | --- |

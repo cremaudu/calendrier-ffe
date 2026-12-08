@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Administration · Calendrier FFE</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Administration</h1>
+    <span><a href="/" class="retour">‹ Retour au calendrier</a></span>
+  </div>
+</header>
+<main>
+  <form id="connexion" class="carte" hidden>
+    <h2>Connexion</h2>
+    <label>Mot de passe <input type="password" id="mdp" autocomplete="current-password" required></label>
+    <button type="submit">Entrer</button>
+    <p class="err" id="connexion-err"></p>
+  </form>
+
+  <div id="admin" hidden>
+    <section class="carte">
+      <h2>Ajouter un tournoi</h2>
+      <p class="note">Pour un tournoi absent du calendrier (autre cadence, autre ligue, ou déjà commencé) : sa référence FFE,
+        le nombre après <code>Ref=</code> dans l'adresse de sa fiche, ou l'adresse entière.</p>
+      <form id="ajout" class="ligne">
+        <input id="ref" placeholder="74354 ou https://www.echecs.asso.fr/FicheTournoi.aspx?Ref=74354" required>
+        <button type="submit">Ajouter</button>
+      </form>
+      <p class="note" id="ajout-etat"></p>
+      <ul id="ajouts"></ul>
+    </section>
+
+    <form class="carte" id="reglages">
+      <h2>Réglages</h2>
+      <p class="note" id="reglages-origine"></p>
+      <label>Nom de l'appli <input id="appli" maxlength="60" required></label>
+      <fieldset><legend>Ligues affichées</legend><div class="cases" id="ligues"></div></fieldset>
+      <fieldset><legend>Cadences lues sur le site FFE</legend><div class="cases" id="cadences"></div></fieldset>
+      <label class="case"><input type="checkbox" id="rapides"> Tournois rapides et blitz affichés à la première visite</label>
+      <label class="case"><input type="checkbox" id="jeunes"> Tournois jeunes affichés à la première visite</label>
+      <fieldset><legend>Club suivi</legend>
+        <label>Numéro FFE (ClubRef) <input id="club" type="number" min="0" step="1" required></label>
+        <label>Nom court (repéré dans la colonne club des classements) <input id="clubNom" maxlength="60"></label>
+        <label class="case"><input type="checkbox" id="horsLigues"> Suivre aussi ses joueurs dans les tournois à cadence lente des autres ligues</label>
+      </fieldset>
+      <label>Début de saison (MM-JJ, remise à zéro des « Terminés ») <input id="debutSaison" pattern="\d\d-\d\d" required></label>
+      <label>Logo (fichier de public/ ou adresse https, vide : aucun) <input id="logo" maxlength="200"></label>
+      <fieldset><legend>Couleurs</legend><div class="cases">
+        <label class="case"><input type="color" id="entete"> Bandeau</label>
+        <label class="case"><input type="color" id="accent"> Accent</label>
+        <label class="case"><input type="color" id="bouton"> Liens et boutons</label>
+      </div></fieldset>
+      <div class="ligne">
+        <button type="submit">Enregistrer</button>
+        <button type="button" class="secondaire" id="defaut">Revenir à config.js</button>
+      </div>
+      <p class="note" id="reglages-etat"></p>
+    </form>
+
+    <section class="carte">
+      <h2>Site FFE</h2>
+      <p class="note">Les ligues, cadences et le club changés s'appliquent à la prochaine relecture du site FFE (chaque nuit),
+        ou dès le prochain passage (5 min au plus) avec ce bouton. La relecture prend de quelques minutes à une heure et demie.</p>
+      <button type="button" id="relire">Relire le site FFE maintenant</button>
+      <p class="note" id="cron"></p>
+    </section>
+
+    <p><button type="button" class="secondaire" id="deconnexion">Se déconnecter</button></p>
+  </div>
+</main>
+<script src="admin.js"></script>
+</body>
+</html>

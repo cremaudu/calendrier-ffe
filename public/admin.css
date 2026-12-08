@@ -1,0 +1,25 @@
+/* Page /admin (en plus de style.css) */
+header h1 { font-size:18px; margin:0; }
+.retour { color:#fff; font-size:13px; opacity:.8; }
+.carte { background:var(--carte); border:1px solid var(--trait); border-radius:10px; padding:4px 14px 14px; margin:14px 0; }
+.carte h2 { font-size:17px; margin:12px 0 8px; }
+label { display:block; margin:10px 0; font-size:14px; }
+label input:not([type=checkbox]):not([type=color]) { display:block; width:100%; box-sizing:border-box; margin-top:4px; font:inherit; padding:8px; border:1px solid var(--trait); border-radius:8px; background:var(--fond); color:var(--txt); }
+label.case { display:flex; align-items:center; gap:8px; margin:6px 0; }
+label.case input[type=checkbox] { width:18px; height:18px; margin:0; accent-color:var(--bleu); }
+input[type=color] { width:36px; height:28px; padding:0; border:1px solid var(--trait); border-radius:6px; background:none; }
+fieldset { border:1px solid var(--trait); border-radius:8px; margin:12px 0; padding:4px 12px 8px; }
+legend { font-size:14px; font-weight:600; padding:0 4px; }
+.cases { display:flex; flex-wrap:wrap; gap:0 18px; }
+.ligne { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.ligne input { flex:1; min-width:200px; font:inherit; padding:8px; border:1px solid var(--trait); border-radius:8px; background:var(--fond); color:var(--txt); }
+.carte button, #deconnexion { font:inherit; font-size:14px; padding:8px 14px; border:0; border-radius:8px; background:var(--bleu); color:#fff; cursor:pointer; }
+button.secondaire { background:var(--trait); color:var(--txt); }
+button:disabled { opacity:.6; cursor:wait; }
+#ajouts { list-style:none; padding:0; margin:8px 0 0; }
+#ajouts li { display:flex; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--trait); font-size:14px; }
+#ajouts li span { flex:1; }
+#ajouts li small { color:var(--gris); }
+#ajouts li button { padding:4px 10px; font-size:13px; }
+.err { color:var(--ko); }
+code { font-size:13px; }

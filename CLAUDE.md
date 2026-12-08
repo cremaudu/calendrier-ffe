@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Projet
 
-Calendrier des tournois d'échecs annoncés sur le site de la FFE (echecs.asso.fr), pour quelques ligues (`ligues: ['BRE', 'PDL', 'NOR']` dans `public/config.js`) et quelques cadences (`cadences: ['Lent', 'UneHeure', 'Rapide', 'Blitz']`), avec le détail de chaque fiche. Le site FFE est très lent : tout est préparé la nuit par un Cloudflare Worker (`calendrier-ffe`, adresse `calendrier-ffe.domloup.workers.dev`) et servi depuis KV. Lecture seule : aucune page authentifiée, aucune écriture vers la FFE. Tout ce qui est réglable vit dans `public/config.js`. L'interface et les échanges avec l'utilisateur sont en français.
+Calendrier des tournois d'échecs annoncés sur le site de la FFE (echecs.asso.fr), pour quelques ligues (`ligues: ['BRE', 'PDL', 'NOR']` dans `public/config.js`) et quelques cadences (`cadences: ['Lent', 'UneHeure', 'Rapide', 'Blitz']`), avec le détail de chaque fiche. Le site FFE est très lent : tout est préparé la nuit par un Cloudflare Worker (`calendrier-ffe`, adresse `calendrier-ffe.domloup.workers.dev`) et servi depuis KV. Lecture seule : aucune page authentifiée, aucune écriture vers la FFE. Tout ce qui est réglable vit dans `public/config.js` (valeurs par défaut), modifiable en ligne depuis la page `/admin`. L'interface et les échanges avec l'utilisateur sont en français.
 
 Projet séparé de [pv-ffe](https://github.com/cremaudu/pv-ffe) (feuilles de match interclubs), dont il reprend les fonctions de lecture des pages FFE (`src/ffe.js`).
 
@@ -20,7 +20,9 @@ Projet séparé de [pv-ffe](https://github.com/cremaudu/pv-ffe) (feuilles de mat
   - `/api/tournois` sert la clé KV `calendrier` (liste + fiches + résultats des tournois en cours, assemblés par `publier()`), ou une liste vide avec `t: 0` tant qu'aucun cycle n'a abouti ;
   - `/api/cron` donne l'état des deux cycles planifiés (`nuit`, `soir`) ;
   - `POST /api/actualiser?ref=&ronde=` relit à la demande une ronde d'un tournoi en cours (`actualiser()`) et renvoie ses résultats (voir « Actualisation ») ; `/api/tournois` superpose les `r:<ref>` au calendrier pour servir ces lectures ;
-  - `/manifest.webmanifest` est généré depuis `config.js`, lu par expressions régulières (`config()`), d'où des clés au nom unique et des valeurs littérales simples.
+  - `/manifest.webmanifest` est généré depuis la configuration : `config.js` lu par expressions régulières (`base()`, d'où des clés au nom unique et des valeurs littérales simples), remplacé par les réglages de `/admin` (clé KV `config`, fusion dans `reglages()`, champs vérifiés par `valider()`) ;
+  - `/api/config.js` applique ces réglages à la page (`Object.assign(window.CONFIG, …)`, chargé après `config.js`) ;
+  - `/api/admin/*` (page `public/admin.html`, `admin.js`) : mot de passe dans le secret Cloudflare `ADMIN_MDP` (`npx wrangler secret put ADMIN_MDP` ; en local `.dev.vars`, ignoré par git — ne jamais l'écrire dans un fichier suivi), envoyé en `Authorization: Bearer`. `etat`, `config` (POST enregistre, DELETE revient à `config.js` ; un autre numéro de club efface la clé `club`), `ajout?ref=` (POST, DELETE), `relire` (efface `cron:etat` : nouveau cycle de nuit au prochain passage).
 - `src/ffe.js` — `decode`, `cells`, `champsForm` (champs du formulaire ASP.NET pour un postback).
 - `public/` — page sans framework ni build. `app.js` garde la dernière réponse dans `localStorage` (clés `calendrier`, `ligue`, `jeunes`, `rapides`) pour un affichage immédiat, puis interroge le relais. `sw.js` : coquille hors ligne, réseau d'abord.
 
@@ -33,6 +35,10 @@ Projet séparé de [pv-ffe](https://github.com/cremaudu/pv-ffe) (feuilles de mat
 - Résultats : `Resultats.aspx?URL=Tournois/Id/<ref>/<ref>&Action=Cl` (classement, titre « Classement après la ronde N », colonnes Pl, Nom, Elo, Cat., Fede, Ligue, Club, Pts), `Action=01`, `02`… (rondes : « Résultats » ou « Appariements de la ronde N », tableau vide si pas encore appariée ; « EXEMPT », résultats `1 - F`, `&frac12;`). Lignes `papi_liste_f` / `papi_liste_c`. Sans résultats : « Désolé, le fichier n'existe pas... » (pas de `papi_titre`).
 - Joueurs d'un club : `ListeJoueurs.aspx?Action=JOUEURCLUBREF&ClubRef=` (40 par page, postback `PagerHeader`, nom en 2e colonne).
 - Chaque page met ~30 s : les lire une par une, jamais en parallèle.
+
+## Tournois ajoutés à la main
+
+Depuis `/admin`, par leur référence FFE (`ajouter()`) : fiche lue tout de suite (`enteteFiche()` donne nom, lieu « 35 - REDON » et cadence d'après le classement Elo de la fiche), gardés dans la clé `ajouts` et publiés (`ajout: true`) quelle que soit leur ligue, tant qu'ils sont à venir ou en cours. Déjà commencé : `cl:<ref>` est ajouté à la file de `cron:soir`, que le prochain passage traite. Leurs fiches sont relues par le cycle de nuit comme les autres.
 
 ## Tâche planifiée
 
