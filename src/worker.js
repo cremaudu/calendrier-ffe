@@ -582,13 +582,16 @@ async function publier(env, cfg, maintenant = Date.now()) {
   const refs = new Set(l.value.map((t) => t.ref));
   const ancien = (await env.CACHE.get('calendrier', 'json'))?.tournois ?? [];
   const base = ({ ref, ville, dep, nom, debut, cad, ajout }) => ({ ref, ville, dep, nom, debut, ...(cad ? { cad } : {}), ...(ajout ? { ajout } : {}) });
-  const restes = ancien.filter((t) => !refs.has(t.ref) && enCours(t, auj)).map(base);
+  // Tournois ajoutés depuis /admin : leur version enregistrée (clé ajouts) l'emporte sur celle du calendrier précédent
+  const ajoutes = (await env.CACHE.get('ajouts', 'json')) ?? [];
+  const refsAjouts = new Set(ajoutes.map((t) => t.ref));
+  const restes = ancien.filter((t) => !refs.has(t.ref) && !refsAjouts.has(t.ref) && enCours(t, auj)).map(base);
   // Tournois hors ligues retenus par le cycle de nuit : affichés seulement en cours et avec des joueurs du club
   const vus = new Set([...refs, ...restes.map((t) => t.ref)]);
   const hors = (cfg.horsLigues ? (await env.CACHE.get('hors', 'json')) ?? [] : []).filter((t) => !vus.has(t.ref)).map(base);
   for (const t of hors) vus.add(t.ref);
   // Tournois ajoutés depuis la page /admin : affichés, quelle que soit leur ligue, tant qu'ils sont à venir ou en cours
-  const ajouts = ((await env.CACHE.get('ajouts', 'json')) ?? []).filter((t) => !vus.has(t.ref)).map((t) => base({ ...t, ajout: true }));
+  const ajouts = ajoutes.filter((t) => !vus.has(t.ref)).map((t) => base({ ...t, ajout: true }));
   const tournois = [];
   for (const t of [...restes, ...hors, ...ajouts, ...l.value]) {
     const fiche = await env.CACHE.get('f:' + t.ref, 'json');

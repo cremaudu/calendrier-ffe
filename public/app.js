@@ -159,6 +159,7 @@ function ligne(t, auj) {
     : [`${t.ville} (${t.dep})`, f?.rondes && `${f.rondes} rondes`, f?.cadence && cadence(f.cadence)];
   const fini = t.termine || auj > (f?.fin || t.debut);
   const badge = (t.cad ? ` <span class="badge cad ${esc(t.cad)}">${esc(CADENCES[t.cad] ?? t.cad)}</span>` : '')
+    + (JEUNES.test(t.nom) ? ' <span class="badge jeunes">jeunes</span>' : '')
     + (cours ? ` <span class="badge${fini ? ' fini' : ''}">${fini ? 'terminé' : 'en cours'}</span>` : '');
   return `<details class="tournoi" data-ref="${t.ref}" ${ouverts.has(t.ref) ? 'open' : ''}>
     <summary><span class="date">${esc(jour(t.debut))}${fin ? `<small>au ${esc(jour(fin))}</small>` : ''}</span>

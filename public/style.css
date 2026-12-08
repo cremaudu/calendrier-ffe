@@ -49,7 +49,8 @@ h2.section + h2.mois { margin-top:10px; }
 .badge.cad { background:var(--trait); color:var(--txt); font-weight:500; }
 .badge.cad.Rapide { background:#e8590c; color:#fff; font-weight:600; }
 .badge.cad.Blitz { background:#7b2cbf; color:#fff; font-weight:600; }
-.badge.fini { background:var(--trait); color:var(--txt); }
+.badge.fini { background:#2f9e44; color:#fff; }
+.badge.jeunes { background:#0c8599; color:#fff; }
 .fiche h4 { font-size:14px; margin:12px 0 4px; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
 .fiche h4 small { font-weight:400; color:var(--gris); font-size:12px; }
 .fiche table.papi { margin-bottom:4px; }
