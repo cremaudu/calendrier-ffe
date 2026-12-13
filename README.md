@@ -17,7 +17,7 @@ Adresse : <https://calendrier-ffe.domloup.workers.dev>
 - **Recherche** par ville, tournoi ou organisateur, et **filtre** par ligue.
 - **Tournois jeunes** (championnats U10, U12…, « Open Jeunes ») masqués sauf si on coche la case qui les affiche. Le choix est gardé sur le téléphone.
 - **Tournois rapides et blitz** signalés par un badge, et masquables par une case.
-- **Page d'administration** (`/admin`, protégée par mot de passe) : réglages ci-dessous modifiables en ligne, ajout d'un tournoi par sa référence FFE (le nombre après `Ref=` dans l'adresse de sa fiche), même déjà commencé ou d'une autre ligue, et relecture immédiate du site FFE.
+- **Page d'administration** (`/admin`, lien en bas de page, protégée par mot de passe) : réglages ci-dessous modifiables en ligne, ajout d'un tournoi par sa référence FFE (le nombre après `Ref=` dans l'adresse de sa fiche), même déjà commencé ou d'une autre ligue, et relecture immédiate du site FFE.
 - **Installable** sur l'écran d'accueil du téléphone, et lisible hors ligne avec la dernière liste reçue.
 
 ## Fonctionnement
