@@ -522,11 +522,13 @@ export async function actualiser(env, ref, n, maintenant = Date.now()) {
     rondeClub(r, n, parseRonde(await lireFFE(pRonde(ref, n))), membres, maintenant);
     change = true;
   }
-  // Classement « après la ronde n-1 » tant que la ronde n n'est pas terminée : relu quand une ronde terminée le dépasse
+  // Classement « après la ronde n-1 » tant que la ronde n n'est pas terminée : relu quand une ronde terminée le dépasse,
+  // ou une fois pour des résultats enregistrés avant le repérage des homonymes (pas de r.homonymes)
   const terminee = Math.max(0, ...r.rondes.filter((x) => x.etat === 'jouee').map((x) => x.n));
-  if (terminee > r.ronde && maintenant - (r.clLu ?? 0) >= DELAI_DIRECT) {
+  if ((terminee > r.ronde || !r.homonymes) && maintenant - (r.clLu ?? 0) >= DELAI_DIRECT) {
     const c = parseClassement(await lireFFE(pResultats(ref, 'Cl')));
     r.clLu = maintenant;
+    r.homonymes ??= [];
     if (c) { const k = classementClub(c, membres, cfg.clubNom); Object.assign(r, k, { noms: [...new Set([...r.noms, ...k.noms])] }); sansHomonymes(r); }
     change = true;
   }
