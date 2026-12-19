@@ -136,7 +136,7 @@ export function parseClassement(html) {
 }
 
 // Ronde : échiquier, blancs, Elo, résultat, noirs, Elo. Tableau vide : ronde pas encore appariée.
-const joue = (r) => /[\d½F]/.test(r);
+const joue = (r) => /[\d½FX]/.test(r); // X - X : partie nulle
 export function parseRonde(html) {
   const parties = (papi(html)?.lignes ?? []).filter((c) => c.length >= 7)
     .map((c) => ({ e: c[0], b: c[2], eb: c[3], r: c[4], n: c[5], en: c[6] }));
