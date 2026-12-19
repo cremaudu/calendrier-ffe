@@ -12,7 +12,8 @@ window.CONFIG = {
   // Tournois jeunes (championnats U10, U12…, « Open Jeunes ») affichés à la première visite : false = masqués (chaque visiteur peut les afficher)
   jeunes: false,
   // Club suivi dans les tournois en cours : numéro FFE (ListeJoueurs.aspx?Action=JOUEURCLUBREF&ClubRef=…) et nom court.
-  // Les joueurs sont repérés par leur nom (liste du club) ou par la colonne club du classement (qui doit contenir clubNom).
+  // Les joueurs sont repérés par la colonne club du classement (qui doit contenir clubNom), ou par leur nom (liste du club)
+// quand cette colonne est vide ; un homonyme d'un autre club n'est donc pas compté.
   club: 1918,
   clubNom: 'Domloup',
   // Tournois des autres ligues : repérés chaque nuit quand ils commencent, et affichés (« En cours », puis « Terminés »)

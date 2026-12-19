@@ -144,16 +144,30 @@ export function parseRonde(html) {
   return { etat: !parties.length ? 'avenir' : n === parties.length ? 'jouee' : n ? 'encours' : 'appariee', parties };
 }
 
-// Joueurs du club dans un classement : par leur nom (liste du club) ou par la colonne club (contenant clubNom)
+// Joueurs du club dans un classement : par la colonne club (contenant clubNom) quand elle est remplie, sinon par
+// leur nom (liste du club). Un joueur qui porte le nom d'un membre mais d'un autre club est un homonyme : noté
+// dans homonymes, pour ne pas le prendre pour un joueur du club dans les rondes (qui n'ont pas de colonne club).
 function classementClub(c, membres, clubNom) {
   const club = cle(clubNom);
-  const lignes = c.lignes.filter((l) => membres.has(cle(l.nom)) || (club && cle(l.club).includes(club)));
-  return { ronde: c.ronde, participants: c.lignes.length, noms: lignes.map((l) => cle(l.nom)), classement: { entetes: c.entetes, lignes: lignes.map((l) => l.cols) } };
+  const duClub = (l) => (club && cle(l.club) ? cle(l.club).includes(club) : membres.has(cle(l.nom)));
+  const lignes = c.lignes.filter(duClub);
+  const noms = lignes.map((l) => cle(l.nom));
+  const homonymes = [...new Set(c.lignes.filter((l) => !duClub(l) && membres.has(cle(l.nom))).map((l) => cle(l.nom)))].filter((x) => !noms.includes(x));
+  return { ronde: c.ronde, participants: c.lignes.length, noms, homonymes, classement: { entetes: c.entetes, lignes: lignes.map((l) => l.cols) } };
+}
+// Retire des rondes déjà lues les homonymes repérés par le classement
+function sansHomonymes(r) {
+  const ex = new Set(r.homonymes ?? []);
+  if (!ex.size) return;
+  r.noms = r.noms.filter((x) => !ex.has(x));
+  for (const ro of r.rondes ?? []) ro.parties = ro.parties
+    .map((x) => ({ ...x, db: x.db && !ex.has(cle(x.b)), dn: x.dn && !ex.has(cle(x.n)) })).filter((x) => x.db || x.dn);
 }
 // Parties d'une ronde où joue un joueur du club (db / dn : blancs / noirs du club). Les noms trouvés s'ajoutent
 // à r.noms : avant la 1re ronde, le classement est vide et les joueurs du club se repèrent dans les appariements.
 function rondeClub(r, n, lue, membres, lu) {
-  const parties = lue.parties.map((x) => ({ ...x, db: membres.has(cle(x.b)), dn: membres.has(cle(x.n)) })).filter((x) => x.db || x.dn);
+  const ex = new Set(r.homonymes ?? []), du = (nom) => membres.has(cle(nom)) && !ex.has(cle(nom));
+  const parties = lue.parties.map((x) => ({ ...x, db: du(x.b), dn: du(x.n) })).filter((x) => x.db || x.dn);
   r.rondes[n - 1] = { n, etat: lue.etat, parties, lu };
   for (const x of parties) for (const [d, nom] of [[x.db, x.b], [x.dn, x.n]]) if (d && !r.noms.includes(cle(nom))) r.noms.push(cle(nom));
 }
@@ -391,6 +405,7 @@ async function itemResultats(env, cfg, e, item) {
       t: Date.now(), clLu: Date.now(), total, ...classementClub(c, membres(), cfg.clubNom),
       rondes: Array.from({ length: total }, (_, k) => avant?.rondes?.[k] ?? { n: k + 1, etat: 'avenir', parties: [] }),
     };
+    sansHomonymes(r);
     e.res[ref] = r;
     // Rondes à relire : jusqu'à celle qui suit la dernière jouée, sauf celles déjà terminées.
     // Classement publié sans joueur du club : rien à suivre (sauf avant la 1re ronde, où il est encore vide).
@@ -512,7 +527,7 @@ export async function actualiser(env, ref, n, maintenant = Date.now()) {
   if (terminee > r.ronde && maintenant - (r.clLu ?? 0) >= DELAI_DIRECT) {
     const c = parseClassement(await lireFFE(pResultats(ref, 'Cl')));
     r.clLu = maintenant;
-    if (c) { const k = classementClub(c, membres, cfg.clubNom); Object.assign(r, k, { noms: [...new Set([...r.noms, ...k.noms])] }); }
+    if (c) { const k = classementClub(c, membres, cfg.clubNom); Object.assign(r, k, { noms: [...new Set([...r.noms, ...k.noms])] }); sansHomonymes(r); }
     change = true;
   }
   delete r.absent;
